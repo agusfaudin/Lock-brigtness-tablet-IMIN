@@ -37,9 +37,9 @@ app/build/outputs/apk/debug/Interlock Brightness.apk
 
 ```powershell
 adb install -r "app\build\outputs\apk\debug\Interlock Brightness.apk"
-adb shell appops set com.imin.brightnesslock WRITE_SETTINGS allow
-adb shell dumpsys deviceidle whitelist +com.imin.brightnesslock
-adb shell am start -n com.imin.brightnesslock/.MainActivity
+adb shell appops set com.pos.brightnesslock WRITE_SETTINGS allow
+adb shell dumpsys deviceidle whitelist +com.pos.brightnesslock
+adb shell am start -n com.pos.brightnesslock/com.imin.brightnesslock.MainActivity
 ```
 
 ## Catatan Teknis
