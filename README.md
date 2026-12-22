@@ -15,14 +15,14 @@ Aplikasi utilitas Android untuk mengunci kecerahan layar (brightness) tablet POS
 ## Lokasi File APK
 
 ```
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/debug/Interlock Brightness.apk
 ```
 
 ## Cara Instalasi di iMin D1 Pro / D1 Lite
 
-1. Salin `app-debug.apk` ke tablet (via flashdisk/USB) atau pasang lewat ADB:
+1. Salin `Interlock Brightness.apk` ke tablet (via flashdisk/USB) atau pasang lewat ADB:
    ```powershell
-   adb install -r app\build\outputs\apk\debug\app-debug.apk
+   adb install -r "app\build\outputs\apk\debug\Interlock Brightness.apk"
    ```
 2. Buka aplikasi **Interlock Brightness**.
 3. Masukkan password default: **`1891`**, lalu tekan **Masuk**.
@@ -36,7 +36,7 @@ app/build/outputs/apk/debug/app-debug.apk
 ## Deployment Massal via ADB (Opsional)
 
 ```powershell
-adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb install -r "app\build\outputs\apk\debug\Interlock Brightness.apk"
 adb shell appops set com.imin.brightnesslock WRITE_SETTINGS allow
 adb shell dumpsys deviceidle whitelist +com.imin.brightnesslock
 adb shell am start -n com.imin.brightnesslock/.MainActivity
