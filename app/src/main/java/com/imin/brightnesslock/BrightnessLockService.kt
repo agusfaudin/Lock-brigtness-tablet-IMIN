@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
@@ -39,24 +40,34 @@ class BrightnessLockService : Service() {
             private set
 
         fun start(context: Context) {
-            val intent = Intent(context, BrightnessLockService::class.java).apply {
-                action = ACTION_START
+            try {
+                val intent = Intent(context, BrightnessLockService::class.java).apply {
+                    action = ACTION_START
+                }
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+                // Prevent startup crash if system temporarily blocks foreground service launch.
             }
-            ContextCompat.startForegroundService(context, intent)
         }
 
         fun enforceNow(context: Context) {
-            val intent = Intent(context, BrightnessLockService::class.java).apply {
-                action = ACTION_ENFORCE_NOW
+            try {
+                val intent = Intent(context, BrightnessLockService::class.java).apply {
+                    action = ACTION_ENFORCE_NOW
+                }
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
             }
-            ContextCompat.startForegroundService(context, intent)
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, BrightnessLockService::class.java).apply {
-                action = ACTION_STOP
+            try {
+                val intent = Intent(context, BrightnessLockService::class.java).apply {
+                    action = ACTION_STOP
+                }
+                context.startService(intent)
+            } catch (_: Exception) {
             }
-            context.startService(intent)
         }
     }
 
@@ -89,7 +100,16 @@ class BrightnessLockService : Service() {
         super.onCreate()
         isRunning = true
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
         registerObservers()
         handler.post(watchdogRunnable)
     }
@@ -97,16 +117,14 @@ class BrightnessLockService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopForeground(true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
                 stopSelf()
                 return START_NOT_STICKY
-            }
-            ACTION_ENFORCE_NOW -> {
-                if (BrightnessPrefs.isLockEnabled(this)) {
-                    checkAndEnforce()
-                } else {
-                    updateNotification()
-                }
             }
             else -> {
                 if (BrightnessPrefs.isLockEnabled(this)) {
@@ -131,18 +149,21 @@ class BrightnessLockService : Service() {
 
     private fun registerObservers() {
         if (observerRegistered) return
-        val resolver = contentResolver
-        resolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
-            false,
-            brightnessObserver
-        )
-        resolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
-            false,
-            brightnessObserver
-        )
-        observerRegistered = true
+        try {
+            val resolver = contentResolver
+            resolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+                false,
+                brightnessObserver
+            )
+            resolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+                false,
+                brightnessObserver
+            )
+            observerRegistered = true
+        } catch (_: Exception) {
+        }
     }
 
     private fun unregisterObservers() {
@@ -195,12 +216,12 @@ class BrightnessLockService : Service() {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
-        val contentIntent = PendingIntent.getActivity(this, 0, openIntent, pendingFlags)
+        )
 
         val currentRaw = BrightnessController.getCurrentRawBrightness(this)
         val currentPercent = BrightnessController.rawToPercent(currentRaw)
@@ -225,7 +246,10 @@ class BrightnessLockService : Service() {
     }
 
     private fun updateNotification() {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification())
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(NOTIFICATION_ID, buildNotification())
+        } catch (_: Exception) {
+        }
     }
 }

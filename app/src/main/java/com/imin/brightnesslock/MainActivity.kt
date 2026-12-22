@@ -1,642 +1,1277 @@
 package com.imin.brightnesslock
 
+import android.Manifest
 import android.annotation.SuppressLint
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.res.ColorStateList
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
-import android.view.LayoutInflater
-import android.view.View
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.SeekBar
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.google.android.material.button.MaterialButton
-import com.imin.brightnesslock.databinding.ActivityMainBinding
-import com.imin.brightnesslock.databinding.DialogPinBinding
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
-class MainActivity : AppCompatActivity() {
+private val BrandPrimary = Color(0xFF0F5132)
+private val BrandAccent = Color(0xFF10B981)
+private val BgScreen = Color(0xFFF3F5F8)
+private val BorderSubtle = Color(0xFFDFE5EC)
+private val TextPrimary = Color(0xFF0F172A)
+private val TextSecondary = Color(0xFF475569)
+private val StatusActiveBg = Color(0xFFECFDF5)
+private val StatusActiveBorder = Color(0xFFA7F3D0)
+private val StatusActiveText = Color(0xFF065F46)
+private val StatusActiveBadge = Color(0xFF059669)
+private val StatusWarningBg = Color(0xFFFFFBEB)
+private val StatusWarningBorder = Color(0xFFFDE68A)
+private val StatusWarningText = Color(0xFF92400E)
+private val StatusWarningBadge = Color(0xFFD97706)
+private val StatusPausedBg = Color(0xFFF1F5F9)
+private val StatusPausedBorder = Color(0xFFCBD5E1)
+private val StatusPausedText = Color(0xFF334155)
+private val StatusPausedBadge = Color(0xFF475569)
+private val CapMarkerRed = Color(0xFFDC2626)
 
-    private lateinit var binding: ActivityMainBinding
-    private val uiHandler = Handler(Looper.getMainLooper())
-    private var isUserDraggingSlider = false
-    private var isUserDraggingCapSlider = false
-    private var suppressSwitchListener = false
-    private var statusReceiverRegistered = false
-    private var isSessionUnlocked = false
+class MainActivity : ComponentActivity() {
+
+    private var isSessionUnlockedState = mutableStateOf(false)
     private var skipNextRelock = false
-    private var pendingCapPercent = BrightnessPrefs.DEFAULT_MAX_PERCENT
 
-    private val timeFormat = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
-
-    private val statusReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            refreshUi()
-        }
-    }
-
-    private val periodicRefresh = object : Runnable {
-        override fun run() {
-            if (!isUserDraggingSlider) {
-                refreshUi()
-            }
-            uiHandler.postDelayed(this, 1500L)
-        }
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        ensureBackgroundServiceStarted()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        isSessionUnlockedState.value = !BrightnessPrefs.isPinEnabled(this)
 
-        pendingCapPercent = BrightnessPrefs.getMaxPercent(this)
-        isSessionUnlocked = !BrightnessPrefs.isPinEnabled(this)
+        ensureBackgroundServiceStarted()
 
-        setupLoginGate()
-        setupControls()
-        ensureServiceState()
-        updateLockOverlay()
-        refreshUi()
+        setContent {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = BrandPrimary,
+                    secondary = BrandAccent,
+                    background = BgScreen,
+                    surface = Color.White,
+                    onPrimary = Color.White,
+                    onBackground = TextPrimary,
+                    onSurface = TextPrimary
+                )
+            ) {
+                BrightnessLockApp(
+                    isSessionUnlocked = isSessionUnlockedState.value,
+                    onUnlock = { isSessionUnlockedState.value = true },
+                    onLock = { isSessionUnlockedState.value = false },
+                    onOpenExternalSettings = { skipNextRelock = true }
+                )
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        if (!statusReceiverRegistered) {
-            val filter = IntentFilter(BrightnessLockService.ACTION_STATUS_CHANGED)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("DEPRECATION")
-                registerReceiver(statusReceiver, filter)
-            }
-            statusReceiverRegistered = true
-        }
         skipNextRelock = false
-        ensureServiceState()
-        updateLockOverlay()
-        refreshUi()
-        uiHandler.post(periodicRefresh)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        uiHandler.removeCallbacks(periodicRefresh)
-        if (statusReceiverRegistered) {
-            try {
-                unregisterReceiver(statusReceiver)
-            } catch (_: IllegalArgumentException) {
-            }
-            statusReceiverRegistered = false
+        if (!BrightnessPrefs.isPinEnabled(this)) {
+            isSessionUnlockedState.value = true
         }
+        ensureBackgroundServiceStarted()
     }
 
     override fun onStop() {
         super.onStop()
-        // Re-lock whenever the user leaves the app (unless opening a settings screen we launched).
-        if (!skipNextRelock && BrightnessPrefs.isPinEnabled(this)) {
-            isSessionUnlocked = false
-            updateLockOverlay()
+        if (!isChangingConfigurations && !skipNextRelock && BrightnessPrefs.isPinEnabled(this)) {
+            isSessionUnlockedState.value = false
         }
     }
 
-    private fun setupLoginGate() {
-        binding.btnLogin.setOnClickListener {
-            attemptLogin()
-        }
-
-        binding.etLoginPassword.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                attemptLogin()
-                true
-            } else {
-                false
-            }
-        }
-
-        binding.btnLockApp.setOnClickListener {
-            if (BrightnessPrefs.isPinEnabled(this)) {
-                isSessionUnlocked = false
-                binding.etLoginPassword.setText("")
-                binding.tilLoginPassword.error = null
-                updateLockOverlay()
-            } else {
-                Toast.makeText(
-                    this,
-                    "Aktifkan Password Masuk Aplikasi terlebih dahulu.",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-    }
-
-    private fun attemptLogin() {
-        val input = binding.etLoginPassword.text?.toString()?.trim().orEmpty()
-        if (BrightnessPrefs.verifyPassword(this, input)) {
-            isSessionUnlocked = true
-            binding.tilLoginPassword.error = null
-            binding.etLoginPassword.setText("")
-            hideKeyboard(binding.etLoginPassword)
-            updateLockOverlay()
-            refreshUi()
-        } else {
-            binding.tilLoginPassword.error = getString(R.string.login_error_wrong)
-        }
-    }
-
-    private fun updateLockOverlay() {
-        val showLock = BrightnessPrefs.isPinEnabled(this) && !isSessionUnlocked
-        binding.lockOverlay.visibility = if (showLock) View.VISIBLE else View.GONE
-        binding.btnLockApp.visibility =
-            if (BrightnessPrefs.isPinEnabled(this)) View.VISIBLE else View.GONE
-    }
-
-    private fun hideKeyboard(view: View) {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(view.windowToken, 0)
-    }
-
-    private fun setupControls() {
-        binding.btnToggleLock.setOnClickListener {
-            val currentlyEnabled = BrightnessPrefs.isLockEnabled(this)
-            if (currentlyEnabled) {
-                if (BrightnessPrefs.isPinEnabled(this)) {
-                    showVerifyPinDialog {
-                        setLockEnabled(false)
-                    }
-                } else {
-                    setLockEnabled(false)
-                }
-            } else {
-                if (!BrightnessController.canWriteSettings(this)) {
-                    Toast.makeText(this, R.string.toast_need_write_perm, Toast.LENGTH_LONG).show()
-                    openWriteSettingsPermission()
-                    return@setOnClickListener
-                }
-                setLockEnabled(true)
-            }
-        }
-
-        binding.btnApplyNow.setOnClickListener {
-            if (!BrightnessController.canWriteSettings(this)) {
-                Toast.makeText(this, R.string.toast_need_write_perm, Toast.LENGTH_LONG).show()
-                openWriteSettingsPermission()
-                return@setOnClickListener
-            }
-            val maxPercent = BrightnessPrefs.getMaxPercent(this)
-            val maxRaw = BrightnessPrefs.getMaxBrightnessRaw(this)
-            val success = BrightnessController.setSystemBrightness(
-                context = this,
-                targetRaw = maxRaw,
-                enforceCap = true
-            )
-            if (success) {
-                Toast.makeText(
-                    this,
-                    getString(R.string.toast_clamped_now, maxPercent, maxRaw),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-            refreshUi()
-        }
-
-        binding.btnOpenDisplaySettings.setOnClickListener {
-            skipNextRelock = true
-            try {
-                startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
-            } catch (_: Exception) {
-                startActivity(Intent(Settings.ACTION_SETTINGS))
-            }
-        }
-
-        binding.btnWritePermission.setOnClickListener {
-            openWriteSettingsPermission()
-        }
-
-        binding.btnBatteryPermission.setOnClickListener {
-            requestIgnoreBatteryOptimization()
-        }
-
-        binding.switchPinGuard.setOnCheckedChangeListener { _, isChecked ->
-            if (suppressSwitchListener) return@setOnCheckedChangeListener
-            if (!isChecked) {
-                showVerifyPinDialog(
-                    onCancel = {
-                        suppressSwitchListener = true
-                        binding.switchPinGuard.isChecked = true
-                        suppressSwitchListener = false
-                    }
-                ) {
-                    BrightnessPrefs.setPinEnabled(this, false)
-                    isSessionUnlocked = true
-                    updateLockOverlay()
-                    refreshUi()
-                }
-            } else {
-                BrightnessPrefs.setPinEnabled(this, true)
-                isSessionUnlocked = true
-                updateLockOverlay()
-                refreshUi()
-            }
-        }
-
-        binding.btnChangePin.setOnClickListener {
-            showVerifyPinDialog {
-                showChangePinDialog()
-            }
-        }
-
-        binding.btnResetStats.setOnClickListener {
-            BrightnessPrefs.resetClampStats(this)
-            refreshUi()
-        }
-
-        // Safe brightness adjustment slider (10% .. maxPercent)
-        binding.seekBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                val maxPercent = BrightnessPrefs.getMaxPercent(this@MainActivity)
-                val maxRaw = BrightnessPrefs.getMaxBrightnessRaw(this@MainActivity)
-                val targetPercent = (BrightnessPrefs.MIN_CONFIGURABLE_PERCENT + progress)
-                    .coerceIn(BrightnessPrefs.MIN_CONFIGURABLE_PERCENT, maxPercent)
-                val targetRaw = BrightnessController.percentToRaw(targetPercent)
-                    .coerceAtMost(maxRaw)
-                binding.tvBrightnessPercent.text = "$targetPercent%"
-                binding.tvBrightnessRaw.text = "Nilai sistem: $targetRaw / 255"
-                binding.pbBrightness.progress = targetPercent
-                if (BrightnessController.canWriteSettings(this@MainActivity)) {
-                    BrightnessController.setSystemBrightness(
-                        context = this@MainActivity,
-                        targetRaw = targetRaw,
-                        enforceCap = true
-                    )
-                }
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                isUserDraggingSlider = true
-            }
-
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                isUserDraggingSlider = false
-                if (!BrightnessController.canWriteSettings(this@MainActivity)) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        R.string.toast_need_write_perm,
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-                refreshUi()
-            }
-        })
-
-        // Max brightness cap configuration slider (10% .. 100%)
-        binding.seekMaxCap.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                pendingCapPercent = (BrightnessPrefs.MIN_CONFIGURABLE_PERCENT + progress)
-                    .coerceIn(
-                        BrightnessPrefs.MIN_CONFIGURABLE_PERCENT,
-                        BrightnessPrefs.MAX_CONFIGURABLE_PERCENT
-                    )
-                updateCapPreview()
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                isUserDraggingCapSlider = true
-            }
-
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                isUserDraggingCapSlider = false
-            }
-        })
-
-        binding.btnPreset50.setOnClickListener { selectCapPreset(50) }
-        binding.btnPreset60.setOnClickListener { selectCapPreset(60) }
-        binding.btnPreset70.setOnClickListener { selectCapPreset(70) }
-        binding.btnPreset80.setOnClickListener { selectCapPreset(80) }
-        binding.btnPreset100.setOnClickListener { selectCapPreset(100) }
-
-        binding.btnSaveCap.setOnClickListener {
-            BrightnessPrefs.setMaxPercent(this, pendingCapPercent)
-            val newPercent = BrightnessPrefs.getMaxPercent(this)
-            val newRaw = BrightnessPrefs.getMaxBrightnessRaw(this)
-            if (BrightnessPrefs.isLockEnabled(this) && BrightnessController.canWriteSettings(this)) {
-                BrightnessController.enforceMaxCap(this)
-                BrightnessLockService.enforceNow(this)
-            }
-            Toast.makeText(
-                this,
-                getString(R.string.toast_cap_saved, newPercent, newRaw),
-                Toast.LENGTH_SHORT
-            ).show()
-            refreshUi()
-        }
-    }
-
-    private fun selectCapPreset(percent: Int) {
-        pendingCapPercent = percent.coerceIn(
-            BrightnessPrefs.MIN_CONFIGURABLE_PERCENT,
-            BrightnessPrefs.MAX_CONFIGURABLE_PERCENT
-        )
-        binding.seekMaxCap.progress = pendingCapPercent - BrightnessPrefs.MIN_CONFIGURABLE_PERCENT
-        updateCapPreview()
-    }
-
-    private fun updateCapPreview() {
-        val rawPreview = if (pendingCapPercent >= 100) {
-            BrightnessPrefs.SYSTEM_MAX_VALUE
-        } else {
-            floor((pendingCapPercent / 100.0) * BrightnessPrefs.SYSTEM_MAX_VALUE).toInt()
-        }
-        binding.tvCapSelected.text = getString(
-            R.string.label_cap_selected,
-            pendingCapPercent,
-            rawPreview
-        )
-        highlightPresetButton(binding.btnPreset50, pendingCapPercent == 50)
-        highlightPresetButton(binding.btnPreset60, pendingCapPercent == 60)
-        highlightPresetButton(binding.btnPreset70, pendingCapPercent == 70)
-        highlightPresetButton(binding.btnPreset80, pendingCapPercent == 80)
-        highlightPresetButton(binding.btnPreset100, pendingCapPercent == 100)
-    }
-
-    private fun highlightPresetButton(button: MaterialButton, selected: Boolean) {
-        if (selected) {
-            button.strokeColor = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.brand_primary))
-            button.setTextColor(ContextCompat.getColor(this, R.color.brand_primary))
-            button.strokeWidth = (2 * resources.displayMetrics.density).toInt()
-        } else {
-            button.strokeColor = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.border_subtle))
-            button.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
-            button.strokeWidth = (1 * resources.displayMetrics.density).toInt()
-        }
-    }
-
-    private fun setLockEnabled(enabled: Boolean) {
-        BrightnessPrefs.setLockEnabled(this, enabled)
-        if (enabled) {
-            BrightnessLockService.start(this)
-            BrightnessController.enforceMaxCap(this)
-        } else {
-            BrightnessLockService.stop(this)
-        }
-        refreshUi()
-    }
-
-    private fun ensureServiceState() {
-        if (BrightnessPrefs.isLockEnabled(this) && BrightnessController.canWriteSettings(this)) {
-            if (!BrightnessLockService.isRunning) {
-                BrightnessLockService.start(this)
-            } else {
-                BrightnessLockService.enforceNow(this)
-            }
-        }
-    }
-
-    private fun openWriteSettingsPermission() {
-        skipNextRelock = true
-        val intent = Intent(
-            Settings.ACTION_MANAGE_WRITE_SETTINGS,
-            Uri.parse("package:$packageName")
-        )
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-            startActivity(Intent(Settings.ACTION_SETTINGS))
-        }
-    }
-
-    @SuppressLint("BatteryLife")
-    private fun requestIgnoreBatteryOptimization() {
-        if (BrightnessController.isBatteryOptimizationIgnored(this)) {
+    private fun ensureBackgroundServiceStarted() {
+        if (!BrightnessPrefs.isLockEnabled(this) || !BrightnessController.canWriteSettings(this)) {
             return
         }
-        skipNextRelock = true
-        val intent = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:$packageName")
-        )
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
-    }
-
-    private fun refreshUi() {
-        val canWrite = BrightnessController.canWriteSettings(this)
-        val batteryIgnored = BrightnessController.isBatteryOptimizationIgnored(this)
-        val lockEnabled = BrightnessPrefs.isLockEnabled(this)
-        val pinEnabled = BrightnessPrefs.isPinEnabled(this)
-        val maxPercent = BrightnessPrefs.getMaxPercent(this)
-        val maxRaw = BrightnessPrefs.getMaxBrightnessRaw(this)
-
-        // Header & dynamic cap labels
-        binding.tvHeaderCapBadge.text = "MAX $maxPercent%"
-        binding.tvMaxCapLabel.text = getString(R.string.label_max_cap, maxPercent, maxRaw)
-        binding.tvCapMeterRight.text = getString(R.string.label_cap_meter_right, maxPercent)
-        binding.tvSliderTitle.text = getString(R.string.label_slider_title, maxPercent)
-        binding.btnApplyNow.text = getString(R.string.btn_apply_now, maxPercent)
-        binding.tvClampCountLabel.text = getString(R.string.label_clamp_count, maxPercent)
-
-        // Position red threshold marker dynamically
-        val capParams = binding.viewCapLine.layoutParams as? ConstraintLayout.LayoutParams
-        if (capParams != null) {
-            capParams.horizontalBias = (maxPercent / 100f).coerceIn(0.1f, 1.0f)
-            binding.viewCapLine.layoutParams = capParams
-        }
-
-        // 1. Status hero banner
-        when {
-            !canWrite -> {
-                binding.cardStatus.setBackgroundResource(R.drawable.bg_status_warning)
-                binding.tvStatusTitle.text = getString(R.string.status_perm_title)
-                binding.tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.status_warning_text))
-                binding.tvStatusDesc.text = getString(R.string.status_perm_desc, maxPercent)
-                binding.tvStatusDesc.setTextColor(ContextCompat.getColor(this, R.color.status_warning_text))
-                binding.btnToggleLock.text = getString(R.string.btn_grant)
-                binding.btnToggleLock.setBackgroundColor(ContextCompat.getColor(this, R.color.status_warning_badge))
-            }
-            lockEnabled -> {
-                binding.cardStatus.setBackgroundResource(R.drawable.bg_status_active)
-                binding.tvStatusTitle.text = getString(R.string.status_active_title)
-                binding.tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.status_active_text))
-                binding.tvStatusDesc.text = getString(R.string.status_active_desc, maxPercent, maxRaw)
-                binding.tvStatusDesc.setTextColor(ContextCompat.getColor(this, R.color.status_active_text))
-                binding.btnToggleLock.text = getString(R.string.btn_disable_lock)
-                binding.btnToggleLock.setBackgroundColor(ContextCompat.getColor(this, R.color.status_active_badge))
-            }
-            else -> {
-                binding.cardStatus.setBackgroundResource(R.drawable.bg_status_paused)
-                binding.tvStatusTitle.text = getString(R.string.status_paused_title)
-                binding.tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.status_paused_text))
-                binding.tvStatusDesc.text = getString(R.string.status_paused_desc, maxPercent)
-                binding.tvStatusDesc.setTextColor(ContextCompat.getColor(this, R.color.status_paused_text))
-                binding.btnToggleLock.text = getString(R.string.btn_enable_lock)
-                binding.btnToggleLock.setBackgroundColor(ContextCompat.getColor(this, R.color.status_paused_badge))
-            }
-        }
-
-        // 2. Brightness readout & safe slider
-        val currentRaw = BrightnessController.getCurrentRawBrightness(this)
-        val currentPercent = BrightnessController.rawToPercent(currentRaw)
-        binding.tvBrightnessPercent.text = "$currentPercent%"
-        binding.tvBrightnessRaw.text = "Nilai sistem: $currentRaw / 255"
-        binding.pbBrightness.progress = currentPercent.coerceIn(0, 100)
-
-        val progressColor = if (currentRaw > maxRaw) {
-            ContextCompat.getColor(this, R.color.cap_marker)
-        } else {
-            ContextCompat.getColor(this, R.color.brand_accent)
-        }
-        binding.pbBrightness.progressTintList = ColorStateList.valueOf(progressColor)
-
-        val safeMaxOffset = (maxPercent - BrightnessPrefs.MIN_CONFIGURABLE_PERCENT).coerceAtLeast(0)
-        binding.seekBrightness.max = safeMaxOffset
-        if (!isUserDraggingSlider) {
-            val sliderProgress = (currentPercent - BrightnessPrefs.MIN_CONFIGURABLE_PERCENT)
-                .coerceIn(0, safeMaxOffset)
-            binding.seekBrightness.progress = sliderProgress
-        }
-        binding.seekBrightness.isEnabled = canWrite
-
-        // Keep cap setup slider synced when user isn't dragging it
-        if (!isUserDraggingCapSlider) {
-            binding.seekMaxCap.progress = (pendingCapPercent - BrightnessPrefs.MIN_CONFIGURABLE_PERCENT)
-                .coerceIn(0, BrightnessPrefs.MAX_CONFIGURABLE_PERCENT - BrightnessPrefs.MIN_CONFIGURABLE_PERCENT)
-            updateCapPreview()
-        }
-
-        // 3. Permission buttons
-        if (canWrite) {
-            binding.btnWritePermission.text = getString(R.string.btn_granted)
-            binding.btnWritePermission.setBackgroundColor(
-                ContextCompat.getColor(this, R.color.status_active_badge)
-            )
-        } else {
-            binding.btnWritePermission.text = getString(R.string.btn_grant)
-            binding.btnWritePermission.setBackgroundColor(
-                ContextCompat.getColor(this, R.color.status_warning_badge)
-            )
-        }
-
-        if (batteryIgnored) {
-            binding.btnBatteryPermission.text = getString(R.string.btn_granted)
-            binding.btnBatteryPermission.setBackgroundColor(
-                ContextCompat.getColor(this, R.color.status_active_badge)
-            )
-        } else {
-            binding.btnBatteryPermission.text = getString(R.string.btn_allow_battery)
-            binding.btnBatteryPermission.setBackgroundColor(
-                ContextCompat.getColor(this, R.color.status_warning_badge)
-            )
-        }
-
-        suppressSwitchListener = true
-        binding.switchPinGuard.isChecked = pinEnabled
-        suppressSwitchListener = false
-
-        // 4. Device info & telemetry
-        binding.tvDeviceModel.text = BrightnessController.getDeviceLabel()
-        binding.tvAndroidVersion.text = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-        binding.tvServiceState.text = if (BrightnessLockService.isRunning) {
-            getString(R.string.state_running)
-        } else {
-            getString(R.string.state_stopped)
-        }
-        binding.tvServiceState.setTextColor(
-            ContextCompat.getColor(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
                 this,
-                if (BrightnessLockService.isRunning) R.color.status_active_text else R.color.text_secondary
-            )
-        )
-
-        val autoOn = BrightnessController.isAutoBrightnessEnabled(this)
-        binding.tvAutoMode.text = if (autoOn) getString(R.string.state_on) else getString(R.string.state_off)
-        binding.tvAutoMode.setTextColor(
-            ContextCompat.getColor(this, if (autoOn) R.color.status_warning_text else R.color.text_primary)
-        )
-
-        val clampCount = BrightnessPrefs.getClampCount(this)
-        binding.tvClampCount.text = clampCount.toString()
-
-        val lastTime = BrightnessPrefs.getLastClampTime(this)
-        val lastFrom = BrightnessPrefs.getLastClampFrom(this)
-        binding.tvLastClamp.text = if (lastTime > 0L && lastFrom >= 0) {
-            getString(
-                R.string.last_clamp_format,
-                timeFormat.format(Date(lastTime)),
-                BrightnessController.rawToPercent(lastFrom)
-            )
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        if (!BrightnessLockService.isRunning) {
+            BrightnessLockService.start(this)
         } else {
-            getString(R.string.state_never)
+            BrightnessLockService.enforceNow(this)
+        }
+    }
+}
+
+private data class BrightnessUiSnapshot(
+    val canWrite: Boolean,
+    val batteryIgnored: Boolean,
+    val lockEnabled: Boolean,
+    val pinEnabled: Boolean,
+    val maxPercent: Int,
+    val maxRaw: Int,
+    val currentRaw: Int,
+    val currentPercent: Int,
+    val autoBrightness: Boolean,
+    val serviceRunning: Boolean,
+    val clampCount: Int,
+    val lastClampTime: Long,
+    val lastClampFrom: Int
+)
+
+private fun readSnapshot(context: android.content.Context): BrightnessUiSnapshot {
+    val currentRaw = BrightnessController.getCurrentRawBrightness(context)
+    return BrightnessUiSnapshot(
+        canWrite = BrightnessController.canWriteSettings(context),
+        batteryIgnored = BrightnessController.isBatteryOptimizationIgnored(context),
+        lockEnabled = BrightnessPrefs.isLockEnabled(context),
+        pinEnabled = BrightnessPrefs.isPinEnabled(context),
+        maxPercent = BrightnessPrefs.getMaxPercent(context),
+        maxRaw = BrightnessPrefs.getMaxBrightnessRaw(context),
+        currentRaw = currentRaw,
+        currentPercent = BrightnessController.rawToPercent(currentRaw),
+        autoBrightness = BrightnessController.isAutoBrightnessEnabled(context),
+        serviceRunning = BrightnessLockService.isRunning,
+        clampCount = BrightnessPrefs.getClampCount(context),
+        lastClampTime = BrightnessPrefs.getLastClampTime(context),
+        lastClampFrom = BrightnessPrefs.getLastClampFrom(context)
+    )
+}
+
+@Composable
+private fun BrightnessLockApp(
+    isSessionUnlocked: Boolean,
+    onUnlock: () -> Unit,
+    onLock: () -> Unit,
+    onOpenExternalSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    var snapshot by remember { mutableStateOf(readSnapshot(context)) }
+    var pendingCapPercent by remember { mutableIntStateOf(snapshot.maxPercent) }
+    var showVerifyDialog by remember { mutableStateOf(false) }
+    var verifyDialogAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+
+    // Periodically refresh telemetry so UI mirrors real-time changes from the service.
+    LaunchedEffect(Unit) {
+        while (true) {
+            snapshot = readSnapshot(context)
+            delay(1500L)
         }
     }
 
-    private fun showVerifyPinDialog(onCancel: (() -> Unit)? = null, onSuccess: () -> Unit) {
-        val dialogBinding = DialogPinBinding.inflate(LayoutInflater.from(this))
-        dialogBinding.tvPinMessage.text = getString(R.string.pin_dialog_verify_desc)
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.pin_dialog_verify_title)
-            .setView(dialogBinding.root)
-            .setPositiveButton(R.string.btn_confirm, null)
-            .setNegativeButton(R.string.btn_cancel) { _, _ -> onCancel?.invoke() }
-            .setOnCancelListener { onCancel?.invoke() }
-            .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val input = dialogBinding.etPin.text?.toString()?.trim().orEmpty()
-                if (BrightnessPrefs.verifyPassword(this, input)) {
-                    dialog.dismiss()
-                    onSuccess()
-                } else {
-                    dialogBinding.tilPin.error = getString(R.string.pin_error_wrong)
-                }
+    if (snapshot.pinEnabled && !isSessionUnlocked) {
+        LoginScreen(
+            onAuthenticated = {
+                snapshot = readSnapshot(context)
+                pendingCapPercent = snapshot.maxPercent
+                onUnlock()
             }
-        }
-        dialog.show()
+        )
+    } else {
+        DashboardScreen(
+            snapshot = snapshot,
+            pendingCapPercent = pendingCapPercent,
+            onPendingCapChange = { pendingCapPercent = it },
+            onLockApp = onLock,
+            onToggleLock = {
+                if (snapshot.lockEnabled) {
+                    if (snapshot.pinEnabled) {
+                        verifyDialogAction = {
+                            BrightnessPrefs.setLockEnabled(context, false)
+                            BrightnessLockService.stop(context)
+                            snapshot = readSnapshot(context)
+                        }
+                        showVerifyDialog = true
+                    } else {
+                        BrightnessPrefs.setLockEnabled(context, false)
+                        BrightnessLockService.stop(context)
+                        snapshot = readSnapshot(context)
+                    }
+                } else {
+                    if (!snapshot.canWrite) {
+                        Toast.makeText(
+                            context,
+                            "Aktifkan izin Ubah Pengaturan Sistem terlebih dahulu.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        onOpenExternalSettings()
+                        openWriteSettings(context)
+                    } else {
+                        BrightnessPrefs.setLockEnabled(context, true)
+                        BrightnessLockService.start(context)
+                        BrightnessController.enforceMaxCap(context)
+                        snapshot = readSnapshot(context)
+                    }
+                }
+            },
+            onSafeBrightnessChange = { targetPercent ->
+                val targetRaw = BrightnessController.percentToRaw(targetPercent)
+                    .coerceAtMost(snapshot.maxRaw)
+                if (snapshot.canWrite) {
+                    BrightnessController.setSystemBrightness(context, targetRaw, enforceCap = true)
+                    snapshot = readSnapshot(context)
+                }
+            },
+            onApplyCapNow = {
+                if (!snapshot.canWrite) {
+                    Toast.makeText(
+                        context,
+                        "Aktifkan izin Ubah Pengaturan Sistem terlebih dahulu.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    onOpenExternalSettings()
+                    openWriteSettings(context)
+                } else {
+                    val ok = BrightnessController.setSystemBrightness(
+                        context,
+                        snapshot.maxRaw,
+                        enforceCap = true
+                    )
+                    if (ok) {
+                        Toast.makeText(
+                            context,
+                            "Kecerahan diatur ke ${snapshot.maxPercent}% (${snapshot.maxRaw}/255).",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    snapshot = readSnapshot(context)
+                }
+            },
+            onSaveCap = {
+                BrightnessPrefs.setMaxPercent(context, pendingCapPercent)
+                val newPercent = BrightnessPrefs.getMaxPercent(context)
+                val newRaw = BrightnessPrefs.getMaxBrightnessRaw(context)
+                if (BrightnessPrefs.isLockEnabled(context) && BrightnessController.canWriteSettings(context)) {
+                    BrightnessController.enforceMaxCap(context)
+                    BrightnessLockService.enforceNow(context)
+                }
+                Toast.makeText(
+                    context,
+                    "Batas maksimal diubah menjadi $newPercent% ($newRaw/255).",
+                    Toast.LENGTH_SHORT
+                ).show()
+                snapshot = readSnapshot(context)
+            },
+            onOpenDisplaySettings = {
+                onOpenExternalSettings()
+                try {
+                    context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                } catch (_: Exception) {
+                    context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            },
+            onGrantWritePermission = {
+                onOpenExternalSettings()
+                openWriteSettings(context)
+            },
+            onIgnoreBattery = {
+                if (!snapshot.batteryIgnored) {
+                    onOpenExternalSettings()
+                    openBatterySettings(context)
+                }
+            },
+            onTogglePinGuard = { enable ->
+                if (enable) {
+                    BrightnessPrefs.setPinEnabled(context, true)
+                    snapshot = readSnapshot(context)
+                } else {
+                    verifyDialogAction = {
+                        BrightnessPrefs.setPinEnabled(context, false)
+                        onUnlock()
+                        snapshot = readSnapshot(context)
+                    }
+                    showVerifyDialog = true
+                }
+            },
+            onChangePasswordClick = {
+                verifyDialogAction = {
+                    showChangePasswordDialog = true
+                }
+                showVerifyDialog = true
+            },
+            onResetStats = {
+                BrightnessPrefs.resetClampStats(context)
+                snapshot = readSnapshot(context)
+            }
+        )
     }
 
-    private fun showChangePinDialog() {
-        val dialogBinding = DialogPinBinding.inflate(LayoutInflater.from(this))
-        dialogBinding.tvPinMessage.text = getString(R.string.pin_dialog_change_desc)
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.pin_dialog_change_title)
-            .setView(dialogBinding.root)
-            .setPositiveButton(R.string.btn_confirm, null)
-            .setNegativeButton(R.string.btn_cancel, null)
-            .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val newPassword = dialogBinding.etPin.text?.toString()?.trim().orEmpty()
-                if (newPassword.length in 4..8 && newPassword.all { it.isDigit() }) {
-                    BrightnessPrefs.setPassword(this, newPassword)
-                    Toast.makeText(this, R.string.pin_changed_toast, Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
+    if (showVerifyDialog) {
+        PasswordDialog(
+            title = "Masukkan Password",
+            description = "Masukkan password admin untuk melanjutkan.",
+            confirmText = "Konfirmasi",
+            onDismiss = {
+                showVerifyDialog = false
+                verifyDialogAction = null
+            },
+            onSubmit = { input ->
+                if (BrightnessPrefs.verifyPassword(context, input)) {
+                    val action = verifyDialogAction
+                    showVerifyDialog = false
+                    verifyDialogAction = null
+                    action?.invoke()
+                    null
                 } else {
-                    dialogBinding.tilPin.error = getString(R.string.pin_error_length)
+                    "Password salah. Silakan coba lagi."
+                }
+            }
+        )
+    }
+
+    if (showChangePasswordDialog) {
+        PasswordDialog(
+            title = "Ubah Password Aplikasi",
+            description = "Masukkan password baru (4 sampai 8 digit angka).",
+            confirmText = "Simpan",
+            onDismiss = { showChangePasswordDialog = false },
+            onSubmit = { newPwd ->
+                if (newPwd.length in 4..8 && newPwd.all { it.isDigit() }) {
+                    BrightnessPrefs.setPassword(context, newPwd)
+                    Toast.makeText(context, "Password berhasil diperbarui.", Toast.LENGTH_SHORT).show()
+                    showChangePasswordDialog = false
+                    null
+                } else {
+                    "Password harus 4 sampai 8 digit angka."
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun LoginScreen(onAuthenticated: () -> Unit) {
+    val context = LocalContext.current
+    var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    fun submit() {
+        if (BrightnessPrefs.verifyPassword(context, password.trim())) {
+            errorMessage = null
+            password = ""
+            onAuthenticated()
+        } else {
+            errorMessage = "Password salah. Silakan coba lagi."
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgScreen)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, BorderSubtle)
+        ) {
+            Column(
+                modifier = Modifier.padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(BrandPrimary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BrightnessHigh,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "Interlock Brightness",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = "Masukkan password untuk membuka pengaturan kecerahan POS.",
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        if (it.length <= 8 && it.all(Char::isDigit)) {
+                            password = it
+                            errorMessage = null
+                        }
+                    },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    isError = errorMessage != null,
+                    supportingText = errorMessage?.let { msg -> { Text(msg) } },
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) {
+                                    Icons.Default.VisibilityOff
+                                } else {
+                                    Icons.Default.Visibility
+                                },
+                                contentDescription = null
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = { submit() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary)
+                ) {
+                    Text("Masuk", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "Layanan pengunci kecerahan tetap aktif di latar belakang.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardScreen(
+    snapshot: BrightnessUiSnapshot,
+    pendingCapPercent: Int,
+    onPendingCapChange: (Int) -> Unit,
+    onLockApp: () -> Unit,
+    onToggleLock: () -> Unit,
+    onSafeBrightnessChange: (Int) -> Unit,
+    onApplyCapNow: () -> Unit,
+    onSaveCap: () -> Unit,
+    onOpenDisplaySettings: () -> Unit,
+    onGrantWritePermission: () -> Unit,
+    onIgnoreBattery: () -> Unit,
+    onTogglePinGuard: (Boolean) -> Unit,
+    onChangePasswordClick: () -> Unit,
+    onResetStats: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgScreen)
+    ) {
+        // Header bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BrandPrimary)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.BrightnessHigh,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Interlock Brightness",
+                    color = Color.White,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Pengunci Kecerahan Layar untuk iMin D1 Pro & D1 Lite",
+                    color = Color(0xFFD1FAE5),
+                    fontSize = 12.sp
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = StatusActiveBadge
+            ) {
+                Text(
+                    text = "MAX ${snapshot.maxPercent}%",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+
+            if (snapshot.pinEnabled) {
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onLockApp,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color(0xFFA7F3D0)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    modifier = Modifier.height(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Kunci", fontSize = 12.sp)
                 }
             }
         }
-        dialog.show()
+
+        // Scrollable Body (2-column on wide landscape POS tablets)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWide = maxWidth >= 760.dp
+            val scrollState = rememberScrollState()
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                StatusHeroCard(snapshot = snapshot, onToggleLock = onToggleLock)
+
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            LiveBrightnessCard(
+                                snapshot = snapshot,
+                                onSafeBrightnessChange = onSafeBrightnessChange,
+                                onApplyCapNow = onApplyCapNow,
+                                onOpenDisplaySettings = onOpenDisplaySettings
+                            )
+                            MaxCapSetupCard(
+                                pendingCapPercent = pendingCapPercent,
+                                onPendingCapChange = onPendingCapChange,
+                                onSaveCap = onSaveCap
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            PermissionsSecurityCard(
+                                snapshot = snapshot,
+                                onGrantWritePermission = onGrantWritePermission,
+                                onIgnoreBattery = onIgnoreBattery,
+                                onTogglePinGuard = onTogglePinGuard,
+                                onChangePasswordClick = onChangePasswordClick
+                            )
+                            DeviceInfoCard(
+                                snapshot = snapshot,
+                                onResetStats = onResetStats
+                            )
+                        }
+                    }
+                } else {
+                    LiveBrightnessCard(
+                        snapshot = snapshot,
+                        onSafeBrightnessChange = onSafeBrightnessChange,
+                        onApplyCapNow = onApplyCapNow,
+                        onOpenDisplaySettings = onOpenDisplaySettings
+                    )
+                    MaxCapSetupCard(
+                        pendingCapPercent = pendingCapPercent,
+                        onPendingCapChange = onPendingCapChange,
+                        onSaveCap = onSaveCap
+                    )
+                    PermissionsSecurityCard(
+                        snapshot = snapshot,
+                        onGrantWritePermission = onGrantWritePermission,
+                        onIgnoreBattery = onIgnoreBattery,
+                        onTogglePinGuard = onTogglePinGuard,
+                        onChangePasswordClick = onChangePasswordClick
+                    )
+                    DeviceInfoCard(
+                        snapshot = snapshot,
+                        onResetStats = onResetStats
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusHeroCard(snapshot: BrightnessUiSnapshot, onToggleLock: () -> Unit) {
+    val bg: Color
+    val border: Color
+    val textColor: Color
+    val buttonColor: Color
+    val title: String
+    val desc: String
+    val buttonText: String
+
+    when {
+        !snapshot.canWrite -> {
+            bg = StatusWarningBg
+            border = StatusWarningBorder
+            textColor = StatusWarningText
+            buttonColor = StatusWarningBadge
+            title = "Izin Sistem Diperlukan"
+            desc = "Berikan izin \"Ubah Pengaturan Sistem\" agar aplikasi dapat menahan kecerahan maksimal ${snapshot.maxPercent}%."
+            buttonText = "Beri Izin"
+        }
+        snapshot.lockEnabled -> {
+            bg = StatusActiveBg
+            border = StatusActiveBorder
+            textColor = StatusActiveText
+            buttonColor = StatusActiveBadge
+            title = "Interlock Aktif"
+            desc = "Kecerahan layar dikunci maksimal ${snapshot.maxPercent}% (${snapshot.maxRaw}/255). Kecerahan otomatis dinonaktifkan."
+            buttonText = "Matikan Interlock"
+        }
+        else -> {
+            bg = StatusPausedBg
+            border = StatusPausedBorder
+            textColor = StatusPausedText
+            buttonColor = StatusPausedBadge
+            title = "Interlock Nonaktif"
+            desc = "Kecerahan layar tidak dibatasi. Aktifkan kembali untuk mengunci di maksimal ${snapshot.maxPercent}%."
+            buttonText = "Aktifkan Interlock"
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        border = BorderStroke(1.5.dp, border)
+    ) {
+        Row(
+            modifier = Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, color = textColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(text = desc, color = textColor, fontSize = 13.sp)
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Button(
+                onClick = onToggleLock,
+                colors = ButtonDefaults.buttonColors(containerColor = buttonColor),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.height(46.dp)
+            ) {
+                Text(buttonText, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveBrightnessCard(
+    snapshot: BrightnessUiSnapshot,
+    onSafeBrightnessChange: (Int) -> Unit,
+    onApplyCapNow: () -> Unit,
+    onOpenDisplaySettings: () -> Unit
+) {
+    val barFraction = (snapshot.currentPercent / 100f).coerceIn(0f, 1f)
+    val capFraction = (snapshot.maxPercent / 100f).coerceIn(0.1f, 1f)
+    val barColor = if (snapshot.currentRaw > snapshot.maxRaw) CapMarkerRed else BrandAccent
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, BorderSubtle)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Kecerahan Saat Ini",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "${snapshot.currentPercent}%",
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "Nilai sistem: ${snapshot.currentRaw} / 255",
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "Batas Maks: ${snapshot.maxPercent}% (${snapshot.maxRaw}/255)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CapMarkerRed
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Visual brightness bar with dynamic red cap marker
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                val trackWidth = maxWidth
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFFE2E8F0))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(barFraction)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(barColor)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(start = (trackWidth * capFraction) - 1.5.dp)
+                        .width(3.dp)
+                        .height(22.dp)
+                        .background(CapMarkerRed)
+                )
+            }
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text("0%", fontSize = 11.sp, color = TextSecondary, modifier = Modifier.weight(1f))
+                Text(
+                    "Batas ${snapshot.maxPercent}% → 100%",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CapMarkerRed
+                )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = BorderSubtle)
+
+            Text(
+                text = "Atur Kecerahan Aman (10% - ${snapshot.maxPercent}%)",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+            Slider(
+                value = snapshot.currentPercent.coerceIn(10, snapshot.maxPercent).toFloat(),
+                onValueChange = { onSafeBrightnessChange(it.roundToInt()) },
+                valueRange = 10f..snapshot.maxPercent.coerceAtLeast(11).toFloat(),
+                enabled = snapshot.canWrite && snapshot.maxPercent > 10,
+                colors = SliderDefaults.colors(
+                    thumbColor = BrandPrimary,
+                    activeTrackColor = BrandPrimary
+                )
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onApplyCapNow,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary),
+                    modifier = Modifier.weight(1f).height(46.dp)
+                ) {
+                    Text("Terapkan ${snapshot.maxPercent}%", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onOpenDisplaySettings,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.weight(1f).height(46.dp)
+                ) {
+                    Text("Pengaturan Layar", fontSize = 13.sp, color = TextPrimary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MaxCapSetupCard(
+    pendingCapPercent: Int,
+    onPendingCapChange: (Int) -> Unit,
+    onSaveCap: () -> Unit
+) {
+    val rawPreview = if (pendingCapPercent >= 100) {
+        255
+    } else {
+        floor((pendingCapPercent / 100.0) * 255.0).toInt()
+    }
+    val presets = listOf(50, 60, 70, 80, 100)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, BorderSubtle)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(
+                text = "Setup Batas Maksimal Brightness",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Ubah standar batas maksimal kecerahan sesuai kebutuhan POS (default 70%).",
+                fontSize = 12.sp,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Batas dipilih: $pendingCapPercent% ($rawPreview / 255)",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = BrandPrimary
+            )
+            Slider(
+                value = pendingCapPercent.toFloat(),
+                onValueChange = { onPendingCapChange(it.roundToInt()) },
+                valueRange = 10f..100f,
+                colors = SliderDefaults.colors(
+                    thumbColor = CapMarkerRed,
+                    activeTrackColor = CapMarkerRed
+                )
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.forEach { preset ->
+                    val selected = pendingCapPercent == preset
+                    OutlinedButton(
+                        onClick = { onPendingCapChange(preset) },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(
+                            if (selected) 2.dp else 1.dp,
+                            if (selected) BrandPrimary else BorderSubtle
+                        ),
+                        modifier = Modifier.weight(1f).height(38.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                    ) {
+                        Text(
+                            text = "$preset%",
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) BrandPrimary else TextPrimary
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onSaveCap,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary),
+                modifier = Modifier.fillMaxWidth().height(46.dp)
+            ) {
+                Text("Simpan Batas Maksimal", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionsSecurityCard(
+    snapshot: BrightnessUiSnapshot,
+    onGrantWritePermission: () -> Unit,
+    onIgnoreBattery: () -> Unit,
+    onTogglePinGuard: (Boolean) -> Unit,
+    onChangePasswordClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, BorderSubtle)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(
+                text = "Izin & Keamanan POS",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            PermissionRow(
+                title = "Ubah Pengaturan Sistem",
+                subtitle = "Wajib untuk membatasi brightness Android 11",
+                buttonText = if (snapshot.canWrite) "Aktif" else "Beri Izin",
+                buttonColor = if (snapshot.canWrite) StatusActiveBadge else StatusWarningBadge,
+                onClick = onGrantWritePermission
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = BorderSubtle)
+
+            PermissionRow(
+                title = "Optimasi Baterai",
+                subtitle = "Mencegah layanan dimatikan sistem saat standby",
+                buttonText = if (snapshot.batteryIgnored) "Aktif" else "Abaikan",
+                buttonColor = if (snapshot.batteryIgnored) StatusActiveBadge else StatusWarningBadge,
+                onClick = onIgnoreBattery
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = BorderSubtle)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Password Masuk Aplikasi",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Default: 1891 (bisa diubah kapan saja)",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
+                OutlinedButton(
+                    onClick = onChangePasswordClick,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.height(40.dp)
+                ) {
+                    Text("Ubah Password", fontSize = 12.sp, color = TextPrimary)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = snapshot.pinEnabled,
+                    onCheckedChange = onTogglePinGuard
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    subtitle: String,
+    buttonText: String,
+    buttonColor: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+            Text(text = subtitle, fontSize = 12.sp, color = TextSecondary)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Button(
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(containerColor = buttonColor),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.height(40.dp)
+        ) {
+            Text(buttonText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun DeviceInfoCard(
+    snapshot: BrightnessUiSnapshot,
+    onResetStats: () -> Unit
+) {
+    val timeFormat = remember { SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()) }
+    val lastClampText = if (snapshot.lastClampTime > 0L && snapshot.lastClampFrom >= 0) {
+        "${timeFormat.format(Date(snapshot.lastClampTime))} (dari ${BrightnessController.rawToPercent(snapshot.lastClampFrom)}%)"
+    } else {
+        "Belum ada"
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, BorderSubtle)
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Informasi Perangkat & Log",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onResetStats) {
+                    Text("Reset", color = TextSecondary)
+                }
+            }
+            InfoRow("Perangkat", BrightnessController.getDeviceLabel())
+            InfoRow("Versi Android", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            InfoRow(
+                "Status Layanan",
+                if (snapshot.serviceRunning) "Berjalan" else "Berhenti",
+                valueColor = if (snapshot.serviceRunning) StatusActiveText else TextSecondary
+            )
+            InfoRow(
+                "Kecerahan Otomatis",
+                if (snapshot.autoBrightness) "Aktif" else "Mati",
+                valueColor = if (snapshot.autoBrightness) StatusWarningText else TextPrimary
+            )
+            InfoRow("Jumlah Penahanan (>${snapshot.maxPercent}%)", snapshot.clampCount.toString())
+            InfoRow("Penahanan Terakhir", lastClampText)
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, valueColor: Color = TextPrimary) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, fontSize = 13.sp, color = TextSecondary)
+        Text(text = value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = valueColor)
+    }
+}
+
+@Composable
+private fun PasswordDialog(
+    title: String,
+    description: String,
+    confirmText: String,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> String?
+) {
+    var input by remember { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text(description, fontSize = 13.sp, color = TextSecondary)
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = {
+                        if (it.length <= 8 && it.all(Char::isDigit)) {
+                            input = it
+                            error = null
+                        }
+                    },
+                    label = { Text("Password (4-8 digit)") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = error?.let { msg -> { Text(msg) } },
+                    visualTransformation = if (visible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { visible = !visible }) {
+                            Icon(
+                                imageVector = if (visible) {
+                                    Icons.Default.VisibilityOff
+                                } else {
+                                    Icons.Default.Visibility
+                                },
+                                contentDescription = null
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = {
+                        error = onSubmit(input.trim())
+                    }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { error = onSubmit(input.trim()) },
+                colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary)
+            ) {
+                Text(confirmText)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal")
+            }
+        }
+    )
+}
+
+private fun openWriteSettings(context: android.content.Context) {
+    val intent = Intent(
+        Settings.ACTION_MANAGE_WRITE_SETTINGS,
+        Uri.parse("package:${context.packageName}")
+    )
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+}
+
+@SuppressLint("BatteryLife")
+private fun openBatterySettings(context: android.content.Context) {
+    val intent = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:${context.packageName}")
+    )
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
 }
