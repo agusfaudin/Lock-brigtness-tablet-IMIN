@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Interlock Brightness</string>
+    <string name="app_subtitle">Pengunci Kecerahan Layar untuk iMin D1 Pro &amp; D1 Lite</string>
+
+    <string name="notif_channel_name">Pengunci Kecerahan Layar</string>
+    <string name="notif_channel_desc">Menjaga kecerahan layar tablet POS sesuai batas maksimal</string>
+    <string name="notif_text_active">Aktif: Kecerahan %1$d%% (Batas Maks %2$d%%)</string>
+    <string name="notif_text_paused">Dijeda: Pengunci kecerahan sedang tidak aktif</string>
+    <string name="notif_text_need_permission">Perlu izin Ubah Pengaturan Sistem</string>
+
+    <string name="status_active_title">Interlock Aktif</string>
+    <string name="status_active_desc">Kecerahan layar dikunci maksimal %1$d%% (%2$d/255). Kecerahan otomatis dinonaktifkan.</string>
+    <string name="status_paused_title">Interlock Nonaktif</string>
+    <string name="status_paused_desc">Kecerahan layar tidak dibatasi. Aktifkan kembali untuk mengunci di maksimal %1$d%%.</string>
+    <string name="status_perm_title">Izin Sistem Diperlukan</string>
+    <string name="status_perm_desc">Berikan izin \"Ubah Pengaturan Sistem\" agar aplikasi dapat menahan kecerahan maksimal %1$d%%.</string>
+
+    <string name="btn_enable_lock">Aktifkan Interlock</string>
+    <string name="btn_disable_lock">Matikan Interlock</string>
+    <string name="btn_apply_now">Terapkan %1$d%% Sekarang</string>
+    <string name="btn_save_cap">Simpan Batas Maksimal</string>
+    <string name="btn_grant">Beri Izin</string>
+    <string name="btn_granted">Aktif</string>
+    <string name="btn_allow_battery">Abaikan</string>
+    <string name="btn_change_password">Ubah Password</string>
+    <string name="btn_lock_app">Kunci</string>
+    <string name="btn_reset_stats">Reset</string>
+    <string name="btn_open_display_settings">Buka Pengaturan Layar</string>
+    <string name="btn_login">Masuk</string>
+
+    <string name="label_current_brightness">Kecerahan Saat Ini</string>
+    <string name="label_max_cap">Batas Maksimal: %1$d%% (%2$d/255)</string>
+    <string name="label_slider_title">Atur Kecerahan Aman (10%% - %1$d%%)</string>
+    <string name="label_cap_setup_title">Setup Batas Maksimal Brightness</string>
+    <string name="label_cap_setup_desc">Ubah standar batas maksimal kecerahan layar sesuai kebutuhan POS (default 70%%).</string>
+    <string name="label_cap_selected">Batas dipilih: %1$d%% (%2$d / 255)</string>
+    <string name="label_cap_meter_right">Batas %1$d%%  →  100%%</string>
+
+    <string name="label_setup_title">Izin &amp; Keamanan POS</string>
+    <string name="label_perm_write">Ubah Pengaturan Sistem</string>
+    <string name="label_perm_write_desc">Wajib untuk membatasi brightness Android 11</string>
+    <string name="label_perm_battery">Optimasi Baterai</string>
+    <string name="label_perm_battery_desc">Mencegah layanan dimatikan sistem saat standby</string>
+    <string name="label_pin_guard">Password Masuk Aplikasi</string>
+    <string name="label_pin_guard_desc">Wajib saat membuka aplikasi &amp; ubah status (default: 1891)</string>
+
+    <string name="label_device_info">Informasi Perangkat &amp; Log</string>
+    <string name="label_device_model">Perangkat</string>
+    <string name="label_android_ver">Versi Android</string>
+    <string name="label_service_state">Status Layanan</string>
+    <string name="label_auto_mode">Kecerahan Otomatis</string>
+    <string name="label_clamp_count">Jumlah Penahanan (&gt;%1$d%%)</string>
+    <string name="label_last_clamp">Penahanan Terakhir</string>
+
+    <string name="state_running">Berjalan</string>
+    <string name="state_stopped">Berhenti</string>
+    <string name="state_on">Aktif</string>
+    <string name="state_off">Mati</string>
+    <string name="state_never">Belum ada</string>
+    <string name="last_clamp_format">%1$s (dari %2$d%%)</string>
+
+    <string name="login_title">Interlock Brightness</string>
+    <string name="login_subtitle">Masukkan password untuk masuk ke pengaturan kecerahan POS.</string>
+    <string name="login_hint">Password</string>
+    <string name="login_error_wrong">Password salah. Silakan coba lagi.</string>
+    <string name="login_footer">Layanan pengunci kecerahan tetap aktif di latar belakang.</string>
+
+    <string name="pin_dialog_verify_title">Masukkan Password</string>
+    <string name="pin_dialog_verify_desc">Masukkan password admin untuk melanjutkan.</string>
+    <string name="pin_dialog_change_title">Ubah Password Aplikasi</string>
+    <string name="pin_dialog_change_desc">Masukkan password baru (4 sampai 8 digit angka).</string>
+    <string name="pin_hint">Password (4-8 digit)</string>
+    <string name="pin_error_wrong">Password salah. Silakan coba lagi.</string>
+    <string name="pin_error_length">Password harus 4 sampai 8 digit angka.</string>
+    <string name="pin_changed_toast">Password berhasil diperbarui.</string>
+    <string name="toast_clamped_now">Kecerahan diatur ke %1$d%% (%2$d/255).</string>
+    <string name="toast_cap_saved">Batas maksimal brightness diubah menjadi %1$d%% (%2$d/255).</string>
+    <string name="toast_need_write_perm">Aktifkan izin Ubah Pengaturan Sistem terlebih dahulu.</string>
+    <string name="btn_confirm">Konfirmasi</string>
+    <string name="btn_cancel">Batal</string>
+</resources>
